@@ -26,6 +26,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}/`,
     timeout: 180_000,
     reuseExistingServer: false,
-    env: { AI_FAKE: "1", GEMINI_API_KEY: "" },
+    // Vacías a propósito: pisan las de .env.local (sin base no hay cupo diario que agotar).
+    env: { AI_FAKE: "1", GEMINI_API_KEY: "", DATABASE_URL: "", QUOTA_SALT: "" },
   },
 });
