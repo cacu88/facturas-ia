@@ -7,6 +7,7 @@ import { MAX_BYTES } from "@/lib/file-check";
 import type { Invoice } from "@/lib/invoice";
 import { DropZone } from "./drop-zone";
 import { InvoiceCard } from "./invoice-card";
+import { SAMPLES } from "./samples";
 import type { Item } from "./types";
 
 const MAX_FILES = 10;
@@ -81,6 +82,18 @@ export function InvoiceTool() {
     pump();
   }
 
+  // Carga una factura de ejemplo como si la hubieran subido.
+  async function addSample(file: string) {
+    try {
+      const res = await fetch(`/samples/${file}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      addFiles([new File([blob], file, { type: blob.type })]);
+    } catch {
+      setNotice("No se pudo cargar el ejemplo. Probá de nuevo.");
+    }
+  }
+
   function remove(id: string) {
     queue.current = queue.current.filter((q) => q !== id);
     running.current.get(id)?.abort(); // libera su lugar en la cola enseguida
@@ -116,6 +129,20 @@ export function InvoiceTool() {
   return (
     <section aria-label="Herramienta" className="space-y-4">
       <DropZone onFiles={addFiles} disabled={items.length >= MAX_FILES} />
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-neutral-600">¿No tenés una a mano? Probá con:</span>
+        {SAMPLES.map((s) => (
+          <button
+            key={s.file}
+            type="button"
+            disabled={items.length >= MAX_FILES}
+            onClick={() => void addSample(s.file)}
+            className="rounded-full border border-neutral-300 bg-white px-3 py-1 text-neutral-800 hover:border-emerald-600 hover:text-emerald-700 disabled:opacity-50"
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
       {notice && (
         <p role="status" className="text-sm text-amber-800">
           {notice}

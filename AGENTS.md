@@ -15,7 +15,8 @@ Subís facturas (PDF o foto), la IA extrae los datos, los revisás en una tabla 
 ## Etapas
 1. ✅ Núcleo sin IA: schema (`invoice.ts`), chequeos (`checks.ts`: sumas, líneas, fecha, RUT/CUIT), CSV (`csv.ts`), control de archivo, `/api/extract` con IA de mentira.
 2. ✅ Interfaz (`src/app/_tool/`): zona de arrastre, cola de a 2 (máx. 10, manejada en eventos con refs, sin efectos), tarjeta editable por factura (las alertas se recalculan al editar), montos escritos como en Uruguay (`numbers.ts`), descarga de planilla y detalle en CSV desde el navegador.
-3. Gemini real + facturas de ejemplo + cupo diario (Turso).
+3. ✅ Gemini real (`gemini.ts`: archivo en base64 + `responseSchema`, modelos de respaldo, todo en 50 s; el prompt trata el documento como dato y no sigue instrucciones escritas en la factura). Cupo diario (`usage.ts`: 20 por IP con hash+sal y 300 globales, en una transacción; la tabla se crea sola, sin migraciones; borra días de más de 7). `services.ts` arma todo según el entorno. Facturas de ejemplo inventadas en `public/samples/` (`npm run samples`) y botones "Probá con". `npm run extract:local` prueba Gemini real con las muestras (gasta cuota).
+   Variables (`.env.local` en local, Vercel en producción): `AI_FAKE=1` (IA de mentira, sin cupo), `GEMINI_API_KEY`, `DATABASE_URL` (`file:local.db` en local; Turso en producción) + `DATABASE_AUTH_TOKEN`, `QUOTA_SALT` (texto al azar: `openssl rand -hex 32`).
 4. Landing + README en inglés + LICENSE → GitHub + Vercel.
 
 <!-- BEGIN:nextjs-agent-rules -->

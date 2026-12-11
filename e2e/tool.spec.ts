@@ -111,6 +111,13 @@ test("más de 10 archivos: procesa 10 y avisa", async ({ page }) => {
   await expect(page.getByLabel("Elegir facturas")).toBeDisabled();
 });
 
+test("los botones de ejemplo cargan la factura como si se hubiera subido", async ({ page }) => {
+  await page.getByRole("button", { name: "Ticket · foto torcida" }).click();
+  await expect(page.getByRole("article", { name: "ticket-ferreteria-foto.png" }).getByText("OK", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Panadería · IVA 22% y 10%" }).click();
+  await expect(page.getByText("2 facturas · todo cierra")).toBeVisible();
+});
+
 test("dos tandas seguidas (8 + 5) no pasan de 10", async ({ page }) => {
   await upload(page, ...Array.from({ length: 8 }, (_, i) => pdf(`a${i + 1}.pdf`)));
   await upload(page, ...Array.from({ length: 5 }, (_, i) => pdf(`b${i + 1}.pdf`)));

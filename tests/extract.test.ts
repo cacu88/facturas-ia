@@ -4,6 +4,7 @@ import { handleExtract } from "../src/lib/extract-handler.ts";
 import { ExtractorUnavailable, type Extractor } from "../src/lib/extractor.ts";
 import { fakeExtractor } from "../src/lib/fake-extractor.ts";
 import { checkFile, detectType, MAX_BYTES } from "../src/lib/file-check.ts";
+import type { QuotaResult } from "../src/lib/usage.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const pdf = (body = "") => enc(`%PDF-1.7\n${body}\n%%EOF`);
@@ -15,8 +16,8 @@ function upload(bytes: Uint8Array<ArrayBuffer> | null, name = "factura.pdf", hea
   return new Request("http://local/api/extract", { method: "POST", body: form, headers });
 }
 
-const run = async (request: Request, extractor: Extractor = fakeExtractor) => {
-  const res = await handleExtract(request, { extractor, today: () => "2026-12-11" });
+const run = async (request: Request, extractor: Extractor = fakeExtractor, quota: () => Promise<QuotaResult> = async () => "ok") => {
+  const res = await handleExtract(request, { extractor, quota, today: () => "2026-12-11" });
   return { status: res.status, body: await res.json() };
 };
 
@@ -94,6 +95,45 @@ describe("POST /api/extract", () => {
     const { status, body } = await run(upload(pdf()), busy);
     assert.equal(status, 503);
     assert.match(body.error, /un minuto/);
+  });
+
+  test("cupo agotado (por persona o global): 429 y la IA no se llama", async () => {
+    let called = false;
+    const spy: Extractor = async (f) => ((called = true), fakeExtractor(f));
+    const ip = await run(upload(pdf()), spy, async () => "ip");
+    assert.equal(ip.status, 429);
+    assert.match(ip.body.error, /20 facturas/);
+    const global = await run(upload(pdf()), spy, async () => "global");
+    assert.equal(global.status, 429);
+    assert.match(global.body.error, /límite de hoy/);
+    assert.equal(called, false);
+  });
+
+  test("un archivo inválido no descuenta cupo", async () => {
+    let counted = 0;
+    const quota = async () => (counted++, "ok" as const);
+    await run(upload(enc("MZ ejecutable")), fakeExtractor, quota);
+    await run(upload(null), fakeExtractor, quota);
+    assert.equal(counted, 0);
+    await run(upload(pdf()), fakeExtractor, quota);
+    assert.equal(counted, 1);
+  });
+
+  test("si la base del cupo falla: 500 sin detalles y sin llamar a la IA", async () => {
+    let called = false;
+    const spy: Extractor = async (f) => ((called = true), fakeExtractor(f));
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const { status, body } = await run(upload(pdf()), spy, async () => {
+        throw new Error("libsql: token XYZ inválido");
+      });
+      assert.equal(status, 500);
+      assert.doesNotMatch(JSON.stringify(body), /XYZ/);
+      assert.equal(called, false);
+    } finally {
+      console.error = original;
+    }
   });
 
   test("documento sin factura: 422", async () => {
