@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { handleExtract } from "../src/lib/extract-handler.ts";
+import { ExtractorUnavailable, type Extractor } from "../src/lib/extractor.ts";
+import { fakeExtractor } from "../src/lib/fake-extractor.ts";
+import { checkFile, detectType, MAX_BYTES } from "../src/lib/file-check.ts";
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const pdf = (body = "") => enc(`%PDF-1.7\n${body}\n%%EOF`);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+
+function upload(bytes: Uint8Array<ArrayBuffer> | null, name = "factura.pdf", headers: Record<string, string> = {}) {
+  const form = new FormData();
+  if (bytes) form.set("file", new File([bytes], name));
+  return new Request("http://local/api/extract", { method: "POST", body: form, headers });
+}
+
+const run = async (request: Request, extractor: Extractor = fakeExtractor) => {
+  const res = await handleExtract(request, { extractor, today: () => "2026-12-11" });
+  return { status: res.status, body: await res.json() };
+};
+
+describe("detectType / checkFile", () => {
+  test("reconoce PDF, PNG, JPG y WEBP por sus primeros bytes", () => {
+    assert.equal(detectType(pdf()), "application/pdf");
+    assert.equal(detectType(PNG), "image/png");
+    assert.equal(detectType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
+    assert.equal(detectType(enc("RIFF\0\0\0\0WEBPVP8 ")), "image/webp");
+  });
+
+  test("rechaza archivos vacíos, de otro tipo y un .exe renombrado a .pdf", () => {
+    assert.equal(checkFile(new Uint8Array()).ok, false);
+    assert.equal(checkFile(enc("<html>no</html>")).ok, false);
+    assert.equal(checkFile(enc("MZ\x90\0 ejecutable")).ok, false);
+    assert.equal(checkFile(enc("RIFF\0\0\0\0WAVE")).ok, false);
+  });
+
+  test("4 MB pasa, 4 MB + 1 byte no", () => {
+    const big = new Uint8Array(MAX_BYTES + 1);
+    big.set(pdf());
+    assert.equal(checkFile(big.subarray(0, MAX_BYTES)).ok, true);
+    assert.deepEqual(checkFile(big), { ok: false, status: 413, error: "El archivo pesa más de 4 MB" });
+  });
+});
+
+describe("POST /api/extract", () => {
+  test("devuelve la factura y sin alertas si cierra", async () => {
+    const { status, body } = await run(upload(pdf()));
+    assert.equal(status, 200);
+    assert.equal(body.invoice.number, "A-001234");
+    assert.deepEqual(body.alerts, []);
+  });
+
+  test("las alertas de los chequeos vienen en la respuesta", async () => {
+    const { status, body } = await run(upload(pdf("FAKE-SUM-ERROR")));
+    assert.equal(status, 200);
+    assert.deepEqual(body.alerts.map((a: { field: string }) => a.field), ["total"]);
+  });
+
+  test("acepta una foto PNG", async () => {
+    assert.equal((await run(upload(PNG, "foto.png"))).status, 200);
+  });
+
+  test("sin archivo o con un pedido que no es multipart: 400", async () => {
+    assert.equal((await run(upload(null))).status, 400);
+    const notForm = new Request("http://local/api/extract", { method: "POST", body: "hola" });
+    assert.equal((await run(notForm)).status, 400);
+  });
+
+  test("un .exe renombrado a .pdf: 415 y la IA no se llama", async () => {
+    let called = false;
+    const spy: Extractor = async (f) => ((called = true), fakeExtractor(f));
+    const { status, body } = await run(upload(enc("MZ ejecutable"), "factura.pdf"), spy);
+    assert.equal(status, 415);
+    assert.match(body.error, /PDF, JPG, PNG o WEBP/);
+    assert.equal(called, false);
+  });
+
+  test("archivo de más de 4 MB: 413 sin leerlo", async () => {
+    const big = new Uint8Array(MAX_BYTES + 1);
+    big.set(pdf());
+    assert.equal((await run(upload(big))).status, 413);
+  });
+
+  test("content-length enorme: 413 antes de leer el cuerpo", async () => {
+    const req = upload(pdf(), "f.pdf", { "content-length": String(50 * 1024 * 1024) });
+    assert.equal((await run(req)).status, 413);
+  });
+
+  test("IA ocupada: 503 con 'probá en un minuto'", async () => {
+    const busy: Extractor = async () => {
+      throw new ExtractorUnavailable("503");
+    };
+    const { status, body } = await run(upload(pdf()), busy);
+    assert.equal(status, 503);
+    assert.match(body.error, /un minuto/);
+  });
+
+  test("documento sin factura: 422", async () => {
+    assert.equal((await run(upload(pdf("FAKE-UNREADABLE")))).status, 422);
+  });
+
+  test("error inesperado: 500 sin mostrar detalles internos", async () => {
+    const broken: Extractor = async () => {
+      throw new Error("clave secreta XYZ");
+    };
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const { status, body } = await run(upload(pdf()), broken);
+      assert.equal(status, 500);
+      assert.doesNotMatch(JSON.stringify(body), /XYZ/);
+    } finally {
+      console.error = original;
+    }
+  });
+});
