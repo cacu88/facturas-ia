@@ -3,12 +3,17 @@ import type { Client } from "@libsql/client";
 
 // Cupo diario de la demo, para no quemar la cuota gratis de Gemini:
 // 20 facturas por persona (IP) y 300 entre todos, por día (hora de Uruguay).
-// Se cuenta ANTES de llamar a la IA: un pedido que llegó a la IA cuenta aunque falle.
+// Se cuenta ANTES de llamar a la IA. Si Google está saturado (la IA no contestó),
+// se le devuelve el lugar a la persona con refund; el global no se devuelve, así
+// una caída de Google no se convierte en reintentos sin tope.
 // Un archivo inválido no llega acá, así que no cuenta.
 
 export const LIMITS = { perIp: 20, global: 300 };
 export type QuotaResult = "ok" | "ip" | "global";
-export type Quota = (ipKey: string, day: string) => Promise<QuotaResult>;
+export type Quota = {
+  take: (ipKey: string, day: string) => Promise<QuotaResult>;
+  refund: (ipKey: string, day: string) => Promise<void>;
+};
 
 const KEEP_DAYS = 7;
 
@@ -23,7 +28,7 @@ export function createQuota(db: Client, limits = LIMITS): Quota {
         throw error;
       }));
 
-  return async (ipKey, day) => {
+  const take = async (ipKey: string, day: string): Promise<QuotaResult> => {
     await setup();
     // Todo en una transacción: si el global no da, se deshace lo de la IP.
     const tx = await db.transaction("write");
@@ -57,6 +62,13 @@ export function createQuota(db: Client, limits = LIMITS): Quota {
       tx.close();
     }
   };
+
+  const refund = async (ipKey: string, day: string) => {
+    await setup();
+    await db.execute({ sql: "UPDATE usage SET count = count - 1 WHERE key = ? AND day = ? AND count > 0", args: [`ip:${ipKey}`, day] });
+  };
+
+  return { take, refund };
 }
 
 function daysBefore(day: string, n: number): string {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { handleExtract } from "../src/lib/extract-handler.ts";
-import { ExtractorUnavailable, type Extractor } from "../src/lib/extractor.ts";
+import { ExtractorUnavailable, UnreadableDocument, type Extractor } from "../src/lib/extractor.ts";
 import { fakeExtractor } from "../src/lib/fake-extractor.ts";
 import { checkFile, detectType, MAX_BYTES } from "../src/lib/file-check.ts";
 import type { QuotaResult } from "../src/lib/usage.ts";
@@ -16,8 +16,13 @@ function upload(bytes: Uint8Array<ArrayBuffer> | null, name = "factura.pdf", hea
   return new Request("http://local/api/extract", { method: "POST", body: form, headers });
 }
 
-const run = async (request: Request, extractor: Extractor = fakeExtractor, quota: () => Promise<QuotaResult> = async () => "ok") => {
-  const res = await handleExtract(request, { extractor, quota, today: () => "2026-12-11" });
+const run = async (
+  request: Request,
+  extractor: Extractor = fakeExtractor,
+  take: () => Promise<QuotaResult> = async () => "ok",
+  refund: () => Promise<void> = async () => {},
+) => {
+  const res = await handleExtract(request, { extractor, quota: { take, refund }, today: () => "2026-12-11" });
   return { status: res.status, body: await res.json() };
 };
 
@@ -92,9 +97,38 @@ describe("POST /api/extract", () => {
     const busy: Extractor = async () => {
       throw new ExtractorUnavailable("503");
     };
-    const { status, body } = await run(upload(pdf()), busy);
+    let refunded = 0;
+    const { status, body } = await run(upload(pdf()), busy, undefined, async () => void refunded++);
     assert.equal(status, 503);
     assert.match(body.error, /un minuto/);
+    assert.equal(refunded, 1); // no es culpa de quien subió: se le devuelve el lugar
+  });
+
+  test("si devolver el cupo falla, igual responde 503", async () => {
+    const busy: Extractor = async () => {
+      throw new ExtractorUnavailable("503");
+    };
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const { status } = await run(upload(pdf()), busy, undefined, async () => {
+        throw new Error("Turso no responde");
+      });
+      assert.equal(status, 503);
+    } finally {
+      console.error = original;
+    }
+  });
+
+  test("la IA leyó y el documento no sirve (422) o salió bien: no se devuelve el cupo", async () => {
+    let refunded = 0;
+    const refund = async () => void refunded++;
+    const unreadable: Extractor = async () => {
+      throw new UnreadableDocument("no es factura", "No parece una factura.");
+    };
+    assert.equal((await run(upload(pdf()), unreadable, undefined, refund)).status, 422);
+    assert.equal((await run(upload(pdf()), fakeExtractor, undefined, refund)).status, 200);
+    assert.equal(refunded, 0);
   });
 
   test("cupo agotado (por persona o global): 429 y la IA no se llama", async () => {

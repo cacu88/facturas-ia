@@ -20,9 +20,9 @@ describe("cupo diario", () => {
   test("por persona: corta en el tope y no toca el global al rechazar", async () => {
     const db = freshDb();
     const quota = createQuota(db, { perIp: 3, global: 100 });
-    for (let i = 0; i < 3; i++) assert.equal(await quota("A", DAY), "ok");
-    assert.equal(await quota("A", DAY), "ip");
-    assert.equal(await quota("A", DAY), "ip");
+    for (let i = 0; i < 3; i++) assert.equal(await quota.take("A", DAY), "ok");
+    assert.equal(await quota.take("A", DAY), "ip");
+    assert.equal(await quota.take("A", DAY), "ip");
     assert.equal(await count(db, "ip:A", DAY), 3);
     assert.equal(await count(db, "global", DAY), 3);
   });
@@ -30,9 +30,9 @@ describe("cupo diario", () => {
   test("global: corta entre todos y deshace lo de la persona", async () => {
     const db = freshDb();
     const quota = createQuota(db, { perIp: 10, global: 4 });
-    for (let i = 0; i < 3; i++) assert.equal(await quota("A", DAY), "ok");
-    assert.equal(await quota("B", DAY), "ok");
-    assert.equal(await quota("B", DAY), "global");
+    for (let i = 0; i < 3; i++) assert.equal(await quota.take("A", DAY), "ok");
+    assert.equal(await quota.take("B", DAY), "ok");
+    assert.equal(await quota.take("B", DAY), "global");
     assert.equal(await count(db, "global", DAY), 4);
     assert.equal(await count(db, "ip:B", DAY), 1); // el rechazo no le sumó
   });
@@ -40,20 +40,33 @@ describe("cupo diario", () => {
   test("al día siguiente arranca de cero y se borran los días viejos", async () => {
     const db = freshDb();
     const quota = createQuota(db, { perIp: 1, global: 100 });
-    assert.equal(await quota("A", "2026-12-01"), "ok");
-    assert.equal(await quota("A", "2026-12-01"), "ip");
-    assert.equal(await quota("A", "2026-12-02"), "ok");
-    assert.equal(await quota("A", "2026-12-11"), "ok");
+    assert.equal(await quota.take("A", "2026-12-01"), "ok");
+    assert.equal(await quota.take("A", "2026-12-01"), "ip");
+    assert.equal(await quota.take("A", "2026-12-02"), "ok");
+    assert.equal(await quota.take("A", "2026-12-11"), "ok");
     // Quedan solo los últimos 7 días.
     const days = (await db.execute("SELECT DISTINCT day FROM usage ORDER BY day")).rows.map((r) => r.day);
     assert.deepEqual(days, ["2026-12-11"]);
+  });
+
+  test("refund devuelve el lugar de la persona, no el global, y nunca baja de 0", async () => {
+    const db = freshDb();
+    const quota = createQuota(db, { perIp: 2, global: 100 });
+    await quota.take("A", DAY);
+    await quota.take("A", DAY);
+    assert.equal(await quota.take("A", DAY), "ip");
+    await quota.refund("A", DAY);
+    assert.equal(await quota.take("A", DAY), "ok");
+    assert.equal(await count(db, "global", DAY), 3);
+    await quota.refund("B", DAY); // nunca pidió: no queda negativo ni crea filas
+    assert.equal(await count(db, "ip:B", DAY), 0);
   });
 
   test("muchos pedidos seguidos no pasan el tope", async () => {
     const db = freshDb();
     const quota = createQuota(db, { perIp: 5, global: 100 });
     const results = [];
-    for (let i = 0; i < 8; i++) results.push(await quota("A", DAY));
+    for (let i = 0; i < 8; i++) results.push(await quota.take("A", DAY));
     assert.equal(results.filter((r) => r === "ok").length, 5);
   });
 });
@@ -78,8 +91,8 @@ test("si crear la tabla falla una vez, el próximo pedido lo reintenta", async (
     },
   });
   const quota = createQuota(flaky, { perIp: 5, global: 100 });
-  await assert.rejects(quota("A", DAY), /no responde/);
-  assert.equal(await quota("A", DAY), "ok");
+  await assert.rejects(quota.take("A", DAY), /no responde/);
+  assert.equal(await quota.take("A", DAY), "ok");
 });
 
 describe("IP", () => {
