@@ -104,6 +104,11 @@ describe("taxIdProblem", () => {
     assert.match(taxIdProblem("33-69345023-8")!, /CUIT inválido/);
   });
 
+  test("todo ceros no es válido aunque la cuenta cierre", () => {
+    assert.match(taxIdProblem("000000000000")!, /todos ceros/);
+    assert.match(taxIdProblem("00-00000000-0")!, /todos ceros/);
+  });
+
   test("otros formatos no se juzgan", () => {
     assert.equal(taxIdProblem("B12345678"), null);
     assert.equal(taxIdProblem("123"), null);
@@ -128,6 +133,11 @@ describe("parseInvoice", () => {
     delete withoutLines.lines;
     assert.equal(parseInvoice(withoutLines), null);
     assert.equal(parseInvoice(null), null);
+  });
+
+  test("rechaza NaN e Infinity", () => {
+    assert.equal(parseInvoice({ ...sampleInvoice(), total: Number.NaN }), null);
+    assert.equal(parseInvoice({ ...sampleInvoice(), subtotal: Number.POSITIVE_INFINITY }), null);
   });
 
   test("rechaza textos gigantes", () => {

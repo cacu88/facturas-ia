@@ -45,7 +45,7 @@ describe("CSV", () => {
 
 describe("inyección de fórmulas", () => {
   test("textos que empiezan con = + - @ tab o CR se neutralizan", () => {
-    for (const evil of ["=1+1", "+1", "-1+cmd", "@SUM(A1)", "\t=1", "\r=1", "  =HYPERLINK(\"http://x\")"]) {
+    for (const evil of ["=1+1", "+1", "-1+cmd", "@SUM(A1)", "\t=1", "\r=1", "  =HYPERLINK(\"http://x\")", "\u00a0=1+1", "\u200b=1+1", "\ufeff@x"]) {
       assert.equal(safeText(evil), `'${evil}`, JSON.stringify(evil));
     }
     assert.equal(safeText("Normal SRL"), "Normal SRL");

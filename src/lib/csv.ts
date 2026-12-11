@@ -6,7 +6,7 @@ import type { Invoice } from "./invoice.ts";
 
 export type Row = { fileName: string; invoice: Invoice; alerts: Alert[] };
 
-const BOM = "﻿";
+const BOM = "\uFEFF";
 const SEP = ";";
 const EOL = "\r\n";
 
@@ -14,7 +14,8 @@ const EOL = "\r\n";
 // Viene de un documento subido por cualquiera: se neutraliza con ' adelante.
 export function safeText(value: string | null): string {
   if (value === null) return "";
-  return /^[\t\r]|^\s*[=+\-@]/.test(value) ? `'${value}` : value;
+  // \s ya incluye espacios Unicode (espacio duro, BOM...); se suma el de ancho cero.
+  return /^[\t\r]|^[\s\u200b]*[=+\-@]/.test(value) ? `'${value}` : value;
 }
 
 // Los números salen como números (sin ' adelante, aunque sean negativos), con coma decimal.

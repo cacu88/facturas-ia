@@ -34,6 +34,8 @@ function mod11(digits: string, weights: number[]): number {
 // Si el número parece un RUT (12 dígitos) o un CUIT (11) y su dígito no cierra, dice por qué.
 export function taxIdProblem(id: string): string | null {
   const d = id.replace(/\D/g, "");
+  // Todo ceros "cierra" la cuenta (0 = 0) pero no es un número real.
+  if ((d.length === 11 || d.length === 12) && /^0+$/.test(d)) return "Identificador inválido: son todos ceros";
   if (d.length === 12) {
     const dv = mod11(d, [4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
     return dv !== 10 && dv === Number(d[11]) ? null : "RUT inválido: el dígito verificador no coincide";
