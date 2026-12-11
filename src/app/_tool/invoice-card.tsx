@@ -15,9 +15,10 @@ const badge = {
 
 const lineGrid = "grid grid-cols-3 gap-2 sm:grid-cols-[1fr_5rem_7rem_7rem]";
 
-type Props = { item: Item; alerts: Alert[]; onChange: (invoice: Invoice) => void; onRemove: () => void };
+type Unreadable = (field: string, unreadable: boolean) => void;
+type Props = { item: Item; alerts: Alert[]; onChange: (invoice: Invoice) => void; onUnreadable: Unreadable; onRemove: () => void };
 
-export function InvoiceCard({ item, alerts, onChange, onRemove }: Props) {
+export function InvoiceCard({ item, alerts, onChange, onUnreadable, onRemove }: Props) {
   const state = item.status === "done" ? (alerts.length ? "review" : "ok") : item.status;
   const [text, color] = badge[state];
   const titleId = `title-${item.id}`;
@@ -38,13 +39,15 @@ export function InvoiceCard({ item, alerts, onChange, onRemove }: Props) {
       </header>
 
       {item.status === "error" && <p className="mt-3 text-sm text-red-700">{item.error}</p>}
-      {item.status === "done" && item.invoice && <Editor invoice={item.invoice} alerts={alerts} onChange={onChange} />}
+      {item.status === "done" && item.invoice && <Editor invoice={item.invoice} alerts={alerts} onChange={onChange} onUnreadable={onUnreadable} />}
     </article>
   );
 }
 
-function Editor({ invoice, alerts, onChange }: { invoice: Invoice; alerts: Alert[]; onChange: (invoice: Invoice) => void }) {
+function Editor({ invoice, alerts, onChange, onUnreadable }: { invoice: Invoice; alerts: Alert[]; onChange: (invoice: Invoice) => void; onUnreadable: Unreadable }) {
   const bad = new Set(alerts.map((a) => a.field));
+  // Props de cada monto: marca en rojo y avisa si lo escrito no se entiende.
+  const amount = (field: string) => ({ invalid: bad.has(field), onUnreadable: (u: boolean) => onUnreadable(field, u) });
   // Copia, cambia y avisa: nunca se modifica el objeto original.
   const edit = (change: (draft: Invoice) => void) => {
     const draft = structuredClone(invoice);
@@ -87,9 +90,9 @@ function Editor({ invoice, alerts, onChange }: { invoice: Invoice; alerts: Alert
             {invoice.lines.map((line, i) => (
               <li key={i} className={lineGrid}>
                 <TextField className="col-span-3 sm:col-span-1" hideLabel label={`Línea ${i + 1} descripción`} value={line.description} onChange={(v) => edit((d) => (d.lines[i].description = v))} />
-                <NumberField hideLabel mobileLabel="Cant." label={`Línea ${i + 1} cantidad`} value={line.quantity} onChange={(v) => edit((d) => (d.lines[i].quantity = v))} />
-                <NumberField hideLabel mobileLabel="Precio" label={`Línea ${i + 1} precio`} value={line.unitPrice} onChange={(v) => edit((d) => (d.lines[i].unitPrice = v))} />
-                <NumberField hideLabel mobileLabel="Importe" label={`Línea ${i + 1} importe`} value={line.amount} invalid={bad.has(`lines.${i}.amount`)} onChange={(v) => edit((d) => (d.lines[i].amount = v))} />
+                <NumberField hideLabel mobileLabel="Cant." {...amount(`lines.${i}.quantity`)} label={`Línea ${i + 1} cantidad`} value={line.quantity} onChange={(v) => edit((d) => (d.lines[i].quantity = v))} />
+                <NumberField hideLabel mobileLabel="Precio" {...amount(`lines.${i}.unitPrice`)} label={`Línea ${i + 1} precio`} value={line.unitPrice} onChange={(v) => edit((d) => (d.lines[i].unitPrice = v))} />
+                <NumberField hideLabel mobileLabel="Importe" {...amount(`lines.${i}.amount`)} label={`Línea ${i + 1} importe`} value={line.amount} onChange={(v) => edit((d) => (d.lines[i].amount = v))} />
               </li>
             ))}
           </ol>
@@ -97,14 +100,14 @@ function Editor({ invoice, alerts, onChange }: { invoice: Invoice; alerts: Alert
       )}
 
       <div className="ml-auto grid max-w-sm grid-cols-2 gap-x-3 gap-y-2">
-        <NumberField className="col-span-2" label="Subtotal" value={invoice.subtotal} invalid={bad.has("subtotal")} onChange={(v) => edit((d) => (d.subtotal = v))} />
+        <NumberField className="col-span-2" {...amount("subtotal")} label="Subtotal" value={invoice.subtotal} onChange={(v) => edit((d) => (d.subtotal = v))} />
         {invoice.taxes.map((tax, i) => (
           <div key={i} className="col-span-2 grid grid-cols-2 gap-3">
-            <NumberField label={`Impuesto ${i + 1} (%)`} value={tax.rate} onChange={(v) => edit((d) => (d.taxes[i].rate = v))} />
-            <NumberField label={`Impuesto ${i + 1} monto`} value={tax.amount} onChange={(v) => edit((d) => (d.taxes[i].amount = v))} />
+            <NumberField {...amount(`taxes.${i}.rate`)} label={`Impuesto ${i + 1} (%)`} value={tax.rate} onChange={(v) => edit((d) => (d.taxes[i].rate = v))} />
+            <NumberField {...amount(`taxes.${i}.amount`)} label={`Impuesto ${i + 1} monto`} value={tax.amount} onChange={(v) => edit((d) => (d.taxes[i].amount = v))} />
           </div>
         ))}
-        <NumberField className="col-span-2" label="Total" value={invoice.total} invalid={bad.has("total")} onChange={(v) => edit((d) => (d.total = v))} />
+        <NumberField className="col-span-2" {...amount("total")} label="Total" value={invoice.total} onChange={(v) => edit((d) => (d.total = v))} />
       </div>
     </div>
   );

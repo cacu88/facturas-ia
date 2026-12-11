@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { checkInvoice, today } from "@/lib/checks";
+import { checkInvoice, today, type Alert } from "@/lib/checks";
 import { invoicesCsv, linesCsv, type Row } from "@/lib/csv";
 import { MAX_BYTES } from "@/lib/file-check";
 import type { Invoice } from "@/lib/invoice";
@@ -17,7 +17,9 @@ function download(name: string, content: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
+  document.body.append(a); // Safari de iOS viejo ignora el clic si el enlace no está en la página
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -26,8 +28,9 @@ export function InvoiceTool() {
   const [notice, setNotice] = useState<string | null>(null);
   // La cola vive en refs y se maneja desde los eventos (sin efectos que corran dos veces).
   const files = useRef(new Map<string, File>());
+  const running = useRef(new Map<string, AbortController>());
   const queue = useRef<string[]>([]);
-  const active = useRef(0);
+  const count = useRef(0); // cuántas tarjetas hay, sin esperar al próximo render
 
   const update = (id: string, patch: Partial<Item>) =>
     setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
@@ -35,35 +38,36 @@ export function InvoiceTool() {
   async function extract(id: string) {
     const file = files.current.get(id);
     if (!file) return;
+    const controller = new AbortController();
+    running.current.set(id, controller);
     update(id, { status: "working" });
     try {
       const form = new FormData();
       form.set("file", file);
-      const res = await fetch("/api/extract", { method: "POST", body: form });
+      const res = await fetch("/api/extract", { method: "POST", body: form, signal: controller.signal });
       const body = await res.json().catch(() => null);
       if (res.ok && body?.invoice) update(id, { status: "done", invoice: body.invoice });
       else update(id, { status: "error", error: body?.error ?? "No se pudo leer el archivo." });
     } catch {
+      // Si se quitó la tarjeta, el update no encuentra nada y no pasa nada.
       update(id, { status: "error", error: "Sin conexión. Probá de nuevo." });
     } finally {
+      running.current.delete(id);
       files.current.delete(id);
     }
   }
 
   function pump() {
-    while (active.current < CONCURRENCY && queue.current.length > 0) {
+    while (running.current.size < CONCURRENCY && queue.current.length > 0) {
       const id = queue.current.shift()!;
-      active.current++;
-      void extract(id).finally(() => {
-        active.current--;
-        pump();
-      });
+      void extract(id).finally(pump);
     }
   }
 
   function addFiles(list: File[]) {
-    const room = Math.max(MAX_FILES - items.length, 0);
+    const room = Math.max(MAX_FILES - count.current, 0);
     const accepted = list.slice(0, room);
+    count.current += accepted.length;
     setNotice(list.length > accepted.length ? `Se pueden procesar hasta ${MAX_FILES} facturas a la vez. Quitá alguna para sumar más.` : null);
 
     const added: Item[] = accepted.map((file) => {
@@ -79,16 +83,34 @@ export function InvoiceTool() {
 
   function remove(id: string) {
     queue.current = queue.current.filter((q) => q !== id);
+    running.current.get(id)?.abort(); // libera su lugar en la cola enseguida
     files.current.delete(id);
+    count.current = Math.max(count.current - 1, 0);
     setItems((prev) => prev.filter((i) => i.id !== id));
     setNotice(null);
+  }
+
+  function setUnreadable(id: string, field: string, unreadable: boolean) {
+    setItems((prev) =>
+      prev.map((i) => {
+        if (i.id !== id) return i;
+        const others = (i.unreadable ?? []).filter((f) => f !== field);
+        return { ...i, unreadable: unreadable ? [...others, field] : others };
+      }),
+    );
   }
 
   // Solo hay facturas después de subir algo: today() nunca corre al prerenderizar.
   const done = items.filter((i): i is Item & { invoice: Invoice } => i.status === "done" && !!i.invoice);
   const todayIso = done.length > 0 ? today() : "";
-  const alertsFor = (invoice: Invoice) => checkInvoice(invoice, todayIso);
-  const rows: Row[] = done.map((i) => ({ fileName: i.fileName, invoice: i.invoice, alerts: alertsFor(i.invoice) }));
+  const alertsFor = (item: Item): Alert[] =>
+    item.invoice
+      ? [
+          ...(item.unreadable ?? []).map((field) => ({ field, message: "Hay un monto que no se entiende: corregilo (ej. 1.220,50)" })),
+          ...checkInvoice(item.invoice, todayIso),
+        ]
+      : [];
+  const rows: Row[] = done.map((i) => ({ fileName: i.fileName, invoice: i.invoice, alerts: alertsFor(i) }));
   const toReview = rows.filter((r) => r.alerts.length > 0).length;
 
   return (
@@ -109,14 +131,14 @@ export function InvoiceTool() {
           <button
             type="button"
             onClick={() => download("facturas.csv", invoicesCsv(rows))}
-            className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 sm:flex-none text-sm font-semibold text-white hover:bg-emerald-700"
+            className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 sm:flex-none"
           >
             Descargar planilla
           </button>
           <button
             type="button"
             onClick={() => download("detalle.csv", linesCsv(rows))}
-            className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 sm:flex-none text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+            className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50 sm:flex-none"
           >
             Descargar detalle
           </button>
@@ -128,8 +150,9 @@ export function InvoiceTool() {
           <InvoiceCard
             key={item.id}
             item={item}
-            alerts={item.invoice ? alertsFor(item.invoice) : []}
+            alerts={alertsFor(item)}
             onChange={(invoice) => update(item.id, { invoice })}
+            onUnreadable={(field, unreadable) => setUnreadable(item.id, field, unreadable)}
             onRemove={() => remove(item.id)}
           />
         ))}

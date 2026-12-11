@@ -7,4 +7,6 @@ export type Item = {
   status: "queued" | "working" | "done" | "error";
   error?: string;
   invoice?: Invoice;
+  // Campos donde se escribió algo que no es un monto (ej. "lines.0.amount").
+  unreadable?: string[];
 };

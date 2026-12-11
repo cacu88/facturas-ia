@@ -42,11 +42,28 @@ test("una factura que no cierra se marca y se arregla editando el total", async 
   await expect(total).not.toHaveAttribute("aria-invalid");
 });
 
-test("un monto ilegible se marca sin romper la factura", async ({ page }) => {
+test("un monto ilegible deja la factura en Revisar (también en la planilla) hasta corregirlo", async ({ page }) => {
   await upload(page, pdf("factura.pdf"));
-  const total = page.getByRole("article", { name: "factura.pdf" }).getByLabel("Total", { exact: true });
+  const card = page.getByRole("article", { name: "factura.pdf" });
+  const total = card.getByLabel("Total", { exact: true });
   await total.fill("mil doscientos");
   await expect(total).toHaveAttribute("aria-invalid", "true");
+  await expect(card.getByText("Revisar", { exact: true })).toBeVisible();
+  await expect(card.getByRole("list", { name: "Alertas" })).toContainText("Hay un monto que no se entiende");
+
+  const [planilla] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Descargar planilla" }).click()]);
+  expect(await readFile((await planilla.path())!, "utf-8")).toContain(";Revisar;Hay un monto que no se entiende");
+
+  await total.fill("1220");
+  await expect(card.getByText("OK", { exact: true })).toBeVisible();
+});
+
+test("una línea cuya cuenta no cierra marca su importe", async ({ page }) => {
+  await upload(page, pdf("factura.pdf"));
+  const card = page.getByRole("article", { name: "factura.pdf" });
+  await card.getByLabel("Línea 2 cantidad").fill("5");
+  await expect(card.getByLabel("Línea 2 importe")).toHaveAttribute("aria-invalid", "true");
+  await expect(card.getByRole("list", { name: "Alertas" })).toContainText("Línea 2: 5 × 100.00 da 500.00, pero el importe dice 400.00");
 });
 
 test("descarga la planilla y el detalle con los datos editados", async ({ page }) => {
@@ -92,4 +109,18 @@ test("más de 10 archivos: procesa 10 y avisa", async ({ page }) => {
   await expect(page.getByRole("article")).toHaveCount(10);
   await expect(page.getByText("10 facturas · todo cierra")).toBeVisible();
   await expect(page.getByLabel("Elegir facturas")).toBeDisabled();
+});
+
+test("dos tandas seguidas (8 + 5) no pasan de 10", async ({ page }) => {
+  await upload(page, ...Array.from({ length: 8 }, (_, i) => pdf(`a${i + 1}.pdf`)));
+  await upload(page, ...Array.from({ length: 5 }, (_, i) => pdf(`b${i + 1}.pdf`)));
+  await expect(page.getByText("10 facturas · todo cierra")).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(10);
+  await expect(page.getByRole("status").filter({ hasText: "hasta 10 facturas" })).toBeVisible();
+
+  // Al quitar una, se puede sumar otra.
+  await page.getByRole("button", { name: "Quitar a1.pdf" }).click();
+  await upload(page, pdf("nueva.pdf"));
+  await expect(page.getByRole("article", { name: "nueva.pdf" }).getByText("OK", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(10);
 });

@@ -20,6 +20,11 @@ test("entiende montos escritos como en Uruguay/Argentina y en inglés", () => {
     ["=1+1", undefined],
     ["1e5", undefined],
     ["-", undefined],
+    ["-1.500", -1500],
+    ["1,500", 1.5], // coma decimal, como en Uruguay
+    ["9".repeat(400), undefined], // sería Infinity
+    ["1000000000000", undefined], // pasa el tope
+    ["999999999999,99", 999999999999.99],
   ];
   for (const [input, expected] of cases) assert.equal(parseAmount(input), expected, JSON.stringify(input));
 });

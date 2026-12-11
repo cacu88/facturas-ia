@@ -20,7 +20,7 @@ export function DropZone({ onFiles, disabled }: { onFiles: (files: File[]) => vo
       }}
       className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors ${
         over ? "border-emerald-500 bg-emerald-50" : "border-neutral-300 bg-white hover:border-neutral-400"
-      } ${disabled ? "pointer-events-none opacity-50" : ""}`}
+      } focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-600/20 ${disabled ? "pointer-events-none opacity-50" : ""}`}
     >
       <span className="text-3xl" aria-hidden>
         📄

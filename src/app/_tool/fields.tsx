@@ -49,9 +49,12 @@ export function TextField({ label, value, onChange, invalid, hideLabel, classNam
 }
 
 // Muestra lo que se escribe tal cual; actualiza la factura solo cuando es un número válido.
-export function NumberField({ label, value, onChange, invalid, hideLabel, mobileLabel, className }: Base & {
+// onUnreadable avisa si lo escrito no es un monto: la factura conserva el valor
+// anterior, así que la tarjeta tiene que pasar a "Revisar" hasta que se corrija.
+export function NumberField({ label, value, onChange, onUnreadable, invalid, hideLabel, mobileLabel, className }: Base & {
   value: number | null;
   onChange: (value: number | null) => void;
+  onUnreadable?: (unreadable: boolean) => void;
 }) {
   const [text, setText] = useState(num(value));
   const unreadable = parseAmount(text) === undefined;
@@ -66,6 +69,7 @@ export function NumberField({ label, value, onChange, invalid, hideLabel, mobile
         onChange={(e) => {
           setText(e.target.value);
           const parsed = parseAmount(e.target.value);
+          onUnreadable?.(parsed === undefined);
           if (parsed !== undefined) onChange(parsed);
         }}
       />

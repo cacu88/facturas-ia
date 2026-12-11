@@ -2,6 +2,8 @@
 // "1220,50", "1.220,50", "1220.5", "1,220.50", "1.500" (mil quinientos), "-50".
 // Devuelve el número, null si está vacío, o undefined si no se entiende.
 
+export const MAX_AMOUNT = 1e12;
+
 export function parseAmount(raw: string): number | null | undefined {
   const s = raw.replace(/\s/g, "");
   if (s === "") return null;
@@ -21,5 +23,8 @@ export function parseAmount(raw: string): number | null | undefined {
     normalized = s;
   }
 
-  return /^-?\d+(\.\d+)?$/.test(normalized) ? Number(normalized) : undefined;
+  if (!/^-?\d+(\.\d+)?$/.test(normalized)) return undefined;
+  const n = Number(normalized);
+  // Tope razonable: "9" × 400 daría Infinity y saldría así en la planilla.
+  return Number.isFinite(n) && Math.abs(n) < MAX_AMOUNT ? n : undefined;
 }
