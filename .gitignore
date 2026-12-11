@@ -50,3 +50,6 @@ local.db*
 /e2e/.tmp
 /test-results
 /playwright-report
+
+# worktrees de Claude Code
+/.claude/worktrees
