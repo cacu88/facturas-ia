@@ -40,6 +40,18 @@ describe("Gemini", () => {
     assert.equal(body.generationConfig.temperature, undefined); // Gemini 3: valor por defecto
   });
 
+  test("razonamiento por modelo: 'minimal' en flash-lite, 'low' en el resto (3.8-flash no acepta 'minimal')", async () => {
+    const g = fakeGoogle({ "gemini-3.5-flash-lite": status(503), "gemini-3.8-flash": json(invoiceJson) });
+    await createGemini("K", ["gemini-3.5-flash-lite", "gemini-3.8-flash"], g.fetcher)(FILE);
+    assert.deepEqual(
+      g.calls.map((c) => [c.model, c.body.generationConfig.thinkingConfig]),
+      [
+        ["gemini-3.5-flash-lite", { thinkingLevel: "minimal" }],
+        ["gemini-3.8-flash", { thinkingLevel: "low" }],
+      ],
+    );
+  });
+
   test("404 (el modelo ya no existe) → prueba el siguiente", async () => {
     const g = fakeGoogle({ a: status(404), b: json(invoiceJson) });
     await createGemini("K", ["a", "b"], g.fetcher)(FILE);

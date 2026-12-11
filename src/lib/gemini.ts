@@ -7,7 +7,12 @@ import { parseInvoice } from "./invoice.ts";
 // - Todo dentro de un presupuesto de tiempo menor al maxDuration de la ruta (60 s).
 
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
-export const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+// Primero el liviano: copiar datos de una factura no necesita razonar, y con el
+// pensamiento por defecto 3.8-flash tardaba más de 35 s (probado 2026-12-11).
+export const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
+// Nivel de razonamiento por modelo ("minimal" no lo acepta 3.8-flash: da 400).
+const THINKING: Record<string, string> = { "gemini-3.5-flash-lite": "minimal" };
+const DEFAULT_THINKING = "low";
 const BUDGET_MS = 50_000;
 const MIN_TRY_MS = 5_000; // con menos tiempo que esto no vale la pena probar otro modelo
 const FALLBACK_RESERVE_MS = 15_000; // tiempo que se le guarda al modelo de respaldo
@@ -63,7 +68,7 @@ class TryNextModel extends Error {}
 
 export function createGemini(apiKey: string, models = GEMINI_MODELS, fetcher: typeof fetch = fetch, budgetMs = BUDGET_MS): Extractor {
   return async ({ bytes, type }) => {
-    const payload = JSON.stringify({
+    const request = {
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: [
         {
@@ -72,8 +77,17 @@ export function createGemini(apiKey: string, models = GEMINI_MODELS, fetcher: ty
         },
       ],
       // Sin temperature: en Gemini 3 Google recomienda dejar el valor por defecto.
-      generationConfig: { maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },
-    });
+      generationConfig: {
+        maxOutputTokens: 8192,
+        responseMimeType: "application/json",
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    };
+    const payloadFor = (model: string) =>
+      JSON.stringify({
+        ...request,
+        generationConfig: { ...request.generationConfig, thinkingConfig: { thinkingLevel: THINKING[model] ?? DEFAULT_THINKING } },
+      });
 
     const deadline = Date.now() + budgetMs;
     let lastProblem = "";
@@ -84,7 +98,7 @@ export function createGemini(apiKey: string, models = GEMINI_MODELS, fetcher: ty
       const isLast = i === models.length - 1;
       const timeout = isLast ? left : Math.max(left - FALLBACK_RESERVE_MS, MIN_TRY_MS);
       try {
-        const text = await generate(model, payload, timeout);
+        const text = await generate(model, payloadFor(model), timeout);
         return toInvoice(text);
       } catch (error) {
         if (!(error instanceof TryNextModel)) throw error;
