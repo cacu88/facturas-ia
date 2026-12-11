@@ -86,6 +86,15 @@ describe("Gemini", () => {
     await assert.rejects(createGemini("K", ["a", "b"], g.fetcher)(FILE), ExtractorUnavailable);
   });
 
+  test("200 con un cuerpo que no es JSON → prueba el respaldo (no 500)", async () => {
+    const g = fakeGoogle({ a: () => new Response('{"candidates": [', { status: 200 }), b: json(invoiceJson) });
+    assert.equal((await createGemini("K", ["a", "b"], g.fetcher)(FILE)).number, "A-001234");
+    assert.deepEqual(g.calls.map((c) => c.model), ["a", "b"]);
+    // Si es el único modelo: "no disponible" (503), no un error interno.
+    const only = fakeGoogle({ a: () => new Response("<html>error</html>", { status: 200 }) });
+    await assert.rejects(createGemini("K", ["a"], only.fetcher)(FILE), ExtractorUnavailable);
+  });
+
   test("respuesta vacía → siguiente modelo", async () => {
     const g = fakeGoogle({ a: () => Response.json({ candidates: [] }), b: json(invoiceJson) });
     await createGemini("K", ["a", "b"], g.fetcher)(FILE);

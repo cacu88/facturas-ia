@@ -111,7 +111,13 @@ export function createGemini(apiKey: string, models = GEMINI_MODELS, fetcher: ty
       // Clave mala, pedido mal armado...: no se arregla con otro modelo.
       throw new Error(`Gemini ${model} respondió ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
-    const data = (await res.json()) as GeminiResponse;
+    let data: GeminiResponse;
+    try {
+      data = (await res.json()) as GeminiResponse;
+    } catch {
+      // 200 con un cuerpo roto o cortado (falla de red o de Google): que pruebe el respaldo.
+      throw new TryNextModel(`${model}: cuerpo ilegible`);
+    }
     if (data.promptFeedback?.blockReason) throw new UnreadableDocument(`bloqueado: ${data.promptFeedback.blockReason}`, BLOCKED);
     const candidate = data.candidates?.[0];
     // Se quedó sin espacio: el JSON vino cortado.
