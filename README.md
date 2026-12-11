@@ -3,7 +3,7 @@
 Upload invoices as PDFs or phone photos. The AI pulls out the data, code double-checks the math, and you get an editable table you can download as a spreadsheet for Excel or Google Sheets.
 Built for small businesses and accounting firms that still type invoices into a spreadsheet by hand.
 
-**Try it live:** _link coming soon_ (no sign-up; there are sample invoices to try with one tap).
+**Try it live:** [facturas-ia-sage.vercel.app](https://facturas-ia-sage.vercel.app) (no sign-up; there are sample invoices to try with one tap).
 (The demo speaks Spanish, as it targets businesses in Uruguay/Argentina.)
 
 ## What it does
