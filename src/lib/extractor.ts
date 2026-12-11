@@ -12,5 +12,12 @@ export type Extractor = (file: InvoiceFile) => Promise<Invoice>;
 // La IA no respondió (saturada, sin cupo, sin red): "probá en un minuto".
 export class ExtractorUnavailable extends Error {}
 
-// La IA respondió, pero no encontró una factura legible en el archivo.
-export class UnreadableDocument extends Error {}
+// La IA respondió, pero no se pudo sacar una factura del archivo.
+// userMessage es lo que ve la persona (sin detalles internos).
+export class UnreadableDocument extends Error {
+  userMessage: string;
+  constructor(message: string, userMessage = "No encontré una factura legible en este archivo.") {
+    super(message);
+    this.userMessage = userMessage;
+  }
+}

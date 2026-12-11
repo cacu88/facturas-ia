@@ -1,7 +1,7 @@
 import { checkInvoice } from "./checks.ts";
 import { ExtractorUnavailable, UnreadableDocument, type Extractor } from "./extractor.ts";
 import { checkFile, MAX_BYTES } from "./file-check.ts";
-import type { QuotaResult } from "./usage.ts";
+import { LIMITS, type QuotaResult } from "./usage.ts";
 
 // POST /api/extract: recibe UN archivo (multipart, campo "file"),
 // lo controla, se lo pasa a la IA y devuelve la factura + las alertas.
@@ -11,7 +11,7 @@ import type { QuotaResult } from "./usage.ts";
 export type ExtractDeps = { extractor: Extractor; today: () => string; quota: (request: Request) => Promise<QuotaResult> };
 
 const QUOTA_MESSAGES: Record<Exclude<QuotaResult, "ok">, string> = {
-  ip: "Llegaste al límite de la demo por hoy (20 facturas). Volvé mañana.",
+  ip: `Llegaste al límite de la demo por hoy (${LIMITS.perIp} facturas). Volvé mañana.`,
   global: "La demo llegó a su límite de hoy. Volvé mañana.",
 };
 
@@ -40,7 +40,7 @@ export async function handleExtract(request: Request, deps: ExtractDeps): Promis
     return Response.json({ invoice, alerts: checkInvoice(invoice, deps.today()) });
   } catch (error) {
     if (error instanceof ExtractorUnavailable) return fail(503, "La IA está ocupada. Probá de nuevo en un minuto.");
-    if (error instanceof UnreadableDocument) return fail(422, "No encontré una factura legible en este archivo.");
+    if (error instanceof UnreadableDocument) return fail(422, error.userMessage);
     console.error("Error extrayendo factura", error);
     return fail(500, "Algo falló. Probá de nuevo.");
   }

@@ -3,8 +3,15 @@ import { z } from "zod";
 // Los datos de una factura, tal como los devuelve la IA (y como se editan en la tabla).
 // Lo que no figura en el documento va en null: nunca se inventa.
 
-const text = (max: number) => z.string().trim().max(max).nullable();
+// Lo muy largo se recorta en vez de rechazar la factura entera (el pedido ya gastó cupo).
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .transform((s) => s.slice(0, max))
+    .nullable();
 const amount = z.number().nullable();
+const upTo = <T extends z.ZodType>(item: T, max: number) => z.array(item).transform((list) => list.slice(0, max));
 
 const party = z.object({ name: text(200), taxId: text(40) });
 const tax = z.object({ rate: amount, amount });
@@ -18,9 +25,9 @@ export const invoiceSchema = z.object({
   receiver: party,
   currency: text(10),
   subtotal: amount,
-  taxes: z.array(tax).max(20),
+  taxes: upTo(tax, 20),
   total: amount,
-  lines: z.array(line).max(300),
+  lines: upTo(line, 300),
 });
 
 export type Invoice = z.infer<typeof invoiceSchema>;

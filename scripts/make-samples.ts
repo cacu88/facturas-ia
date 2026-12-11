@@ -2,9 +2,11 @@
 // Todo es inventado: empresas, RUT/CUIT (con dígito verificador válido) y montos.
 // Cada documento dice "DOCUMENTO DE EJEMPLO · datos ficticios".
 import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
-const OUT = new URL("../public/samples/", import.meta.url).pathname;
+// fileURLToPath (no .pathname): funciona aunque la carpeta tenga espacios o acentos.
+const OUT = fileURLToPath(new URL("../public/samples/", import.meta.url));
 
 // --- RUT / CUIT inventados con dígito verificador válido ---
 function withCheckDigit(base: string, weights: number[]): string {

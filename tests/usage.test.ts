@@ -58,6 +58,30 @@ describe("cupo diario", () => {
   });
 });
 
+test("si crear la tabla falla una vez, el próximo pedido lo reintenta", async () => {
+  const db = freshDb();
+  let failNext = true;
+  // Envuelve la base: el primer CREATE TABLE falla como si Turso no respondiera.
+  const flaky = new Proxy(db, {
+    get(target, prop, receiver) {
+      if (prop === "execute") {
+        return (stmt: Parameters<typeof db.execute>[0]) => {
+          if (failNext && String(stmt).startsWith("CREATE TABLE")) {
+            failNext = false;
+            return Promise.reject(new Error("Turso no responde"));
+          }
+          return target.execute(stmt);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const quota = createQuota(flaky, { perIp: 5, global: 100 });
+  await assert.rejects(quota("A", DAY), /no responde/);
+  assert.equal(await quota("A", DAY), "ok");
+});
+
 describe("IP", () => {
   test("toma la primera de x-forwarded-for, o x-real-ip", () => {
     assert.equal(clientIp(new Headers({ "x-forwarded-for": "1.2.3.4, 10.0.0.1" })), "1.2.3.4");

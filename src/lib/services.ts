@@ -9,32 +9,31 @@ import { clientIp, createQuota, hashIp, type Quota, type QuotaResult } from "./u
 //   AI_FAKE=1            → IA de mentira y sin cupo (pruebas y desarrollo)
 //   GEMINI_API_KEY       → IA real
 //   DATABASE_URL (+ DATABASE_AUTH_TOKEN) → base del cupo diario (Turso, o file:local.db)
-//   QUOTA_SALT           → sal para no guardar IPs
+//   QUOTA_SALT           → sal para no guardar IPs (obligatoria con IA real)
+// Si falta algo, devuelve null: la ruta responde 500 ANTES de descontar cupo o llamar a la IA.
 
 const fake = () => process.env.AI_FAKE === "1";
 
-export function getExtractor(): Extractor {
+export function getExtractor(): Extractor | null {
   if (fake()) return fakeExtractor;
   const key = process.env.GEMINI_API_KEY;
-  if (!key) {
-    return async () => {
-      throw new Error("Falta GEMINI_API_KEY");
-    };
-  }
+  if (!key) return missing("GEMINI_API_KEY");
   return createGemini(key);
 }
 
 let quota: Quota | undefined; // una conexión por instancia
 
-export function getQuota(): (request: Request) => Promise<QuotaResult> {
+export function getQuota(): ((request: Request) => Promise<QuotaResult>) | null {
   const url = process.env.DATABASE_URL;
-  if (!url) {
-    if (fake()) return async () => "ok";
-    return async () => {
-      throw new Error("Falta DATABASE_URL");
-    };
-  }
+  if (!url) return fake() ? async () => "ok" : missing("DATABASE_URL");
+  const salt = process.env.QUOTA_SALT;
+  // Sin sal, el resumen de una IP se podría adivinar probando todas.
+  if (!salt && !fake()) return missing("QUOTA_SALT");
   quota ??= createQuota(createClient({ url, authToken: process.env.DATABASE_AUTH_TOKEN || undefined }));
-  const salt = process.env.QUOTA_SALT ?? "";
-  return (request) => quota!(hashIp(clientIp(request.headers), salt), today());
+  return (request) => quota!(hashIp(clientIp(request.headers), salt ?? ""), today());
+}
+
+function missing(name: string): null {
+  console.error(`Falta la variable de entorno ${name}`);
+  return null;
 }

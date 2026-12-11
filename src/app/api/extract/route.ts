@@ -6,5 +6,9 @@ import { getExtractor, getQuota } from "@/lib/services";
 export const maxDuration = 60;
 
 export function POST(request: Request) {
-  return handleExtract(request, { extractor: getExtractor(), quota: getQuota(), today: () => today() });
+  const extractor = getExtractor();
+  const quota = getQuota();
+  // Configuración incompleta: se corta acá, sin descontar cupo (el detalle queda en los logs).
+  if (!extractor || !quota) return Response.json({ error: "El servicio no está disponible." }, { status: 500 });
+  return handleExtract(request, { extractor, quota, today: () => today() });
 }

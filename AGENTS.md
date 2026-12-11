@@ -18,6 +18,7 @@ Subís facturas (PDF o foto), la IA extrae los datos, los revisás en una tabla 
 3. ✅ Gemini real (`gemini.ts`: archivo en base64 + `responseSchema`, modelos de respaldo, todo en 50 s; el prompt trata el documento como dato y no sigue instrucciones escritas en la factura). Cupo diario (`usage.ts`: 20 por IP con hash+sal y 300 globales, en una transacción; la tabla se crea sola, sin migraciones; borra días de más de 7). `services.ts` arma todo según el entorno. Facturas de ejemplo inventadas en `public/samples/` (`npm run samples`) y botones "Probá con". `npm run extract:local` prueba Gemini real con las muestras (gasta cuota).
    Variables (`.env.local` en local, Vercel en producción): `AI_FAKE=1` (IA de mentira, sin cupo), `GEMINI_API_KEY`, `DATABASE_URL` (`file:local.db` en local; Turso en producción) + `DATABASE_AUTH_TOKEN`, `QUOTA_SALT` (texto al azar: `openssl rand -hex 32`).
 4. Landing + README en inglés + LICENSE → GitHub + Vercel.
+   Verificar en el deploy (pendiente de la revisión de la etapa 3): `curl -H 'X-Forwarded-For: 1.1.1.1'` repetido 21 veces → el 21 debe dar 429 (si no, la IP se puede falsear); comparar el tope global (300, hasta 2 llamadas a Gemini cada una) con el límite gratis real por día.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

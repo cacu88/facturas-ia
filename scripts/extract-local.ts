@@ -1,6 +1,7 @@
 // Prueba la IA real con las facturas de ejemplo (npm run extract:local [archivo...]).
 // Lee GEMINI_API_KEY de .env.local (nunca la muestra). Gasta cuota de Gemini: 1 pedido por archivo.
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { checkInvoice, today } from "../src/lib/checks.ts";
 import { detectType } from "../src/lib/file-check.ts";
 import { createGemini } from "../src/lib/gemini.ts";
@@ -11,7 +12,7 @@ if (!key) {
   process.exit(1);
 }
 
-const dir = new URL("../public/samples/", import.meta.url).pathname;
+const dir = fileURLToPath(new URL("../public/samples/", import.meta.url));
 const files = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(dir).sort();
 const extract = createGemini(key);
 

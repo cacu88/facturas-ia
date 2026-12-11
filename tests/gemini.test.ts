@@ -37,7 +37,29 @@ describe("Gemini", () => {
     assert.deepEqual(body.contents[0].parts[0], { inlineData: { mimeType: "application/pdf", data: Buffer.from("%PDF-1.7 hola").toString("base64") } });
     assert.equal(body.generationConfig.responseMimeType, "application/json");
     assert.deepEqual(body.generationConfig.responseSchema, RESPONSE_SCHEMA);
-    assert.equal(body.generationConfig.temperature, 0);
+    assert.equal(body.generationConfig.temperature, undefined); // Gemini 3: valor por defecto
+  });
+
+  test("404 (el modelo ya no existe) → prueba el siguiente", async () => {
+    const g = fakeGoogle({ a: status(404), b: json(invoiceJson) });
+    await createGemini("K", ["a", "b"], g.fetcher)(FILE);
+    assert.deepEqual(g.calls.map((c) => c.model), ["a", "b"]);
+  });
+
+  test("JSON cortado por MAX_TOKENS → 'demasiado larga', sin probar otro modelo", async () => {
+    const g = fakeGoogle({
+      a: () => Response.json({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: '{"isInvoice": true, "lines": [' }] } }] }),
+      b: json(invoiceJson),
+    });
+    await assert.rejects(createGemini("K", ["a", "b"], g.fetcher)(FILE), (e) => e instanceof UnreadableDocument && /demasiado larga/.test(e.userMessage));
+    assert.equal(g.calls.length, 1);
+  });
+
+  test("bloqueado por filtros (SAFETY o promptFeedback) → no se pudo procesar", async () => {
+    const safety = fakeGoogle({ a: () => Response.json({ candidates: [{ finishReason: "SAFETY" }] }) });
+    await assert.rejects(createGemini("K", ["a"], safety.fetcher)(FILE), (e) => e instanceof UnreadableDocument && /no quiso procesar/.test(e.userMessage));
+    const blocked = fakeGoogle({ a: () => Response.json({ promptFeedback: { blockReason: "OTHER" } }) });
+    await assert.rejects(createGemini("K", ["a"], blocked.fetcher)(FILE), UnreadableDocument);
   });
 
   test("el esquema exige todos los campos y permite null en textos y montos", () => {

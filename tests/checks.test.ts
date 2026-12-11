@@ -140,7 +140,15 @@ describe("parseInvoice", () => {
     assert.equal(parseInvoice({ ...sampleInvoice(), subtotal: Number.POSITIVE_INFINITY }), null);
   });
 
-  test("rechaza textos gigantes", () => {
-    assert.equal(parseInvoice({ ...sampleInvoice(), number: "x".repeat(61) }), null);
+  test("recorta textos y listas gigantes en vez de rechazar la factura", () => {
+    const line = sampleInvoice().lines[0];
+    const parsed = parseInvoice({
+      ...sampleInvoice(),
+      number: "x".repeat(61),
+      lines: Array.from({ length: 305 }, () => ({ ...line, description: "d".repeat(520) })),
+    });
+    assert.equal(parsed?.number?.length, 60);
+    assert.equal(parsed?.lines.length, 300);
+    assert.equal(parsed?.lines[0].description?.length, 500);
   });
 });

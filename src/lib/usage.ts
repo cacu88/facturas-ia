@@ -14,10 +14,14 @@ const KEEP_DAYS = 7;
 
 export function createQuota(db: Client, limits = LIMITS): Quota {
   let ready: Promise<unknown> | null = null;
+  // Se crea la tabla una vez por instancia; si falla, el próximo pedido lo vuelve a intentar.
   const setup = () =>
-    (ready ??= db.execute(
-      "CREATE TABLE IF NOT EXISTS usage (key TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (key, day))",
-    ));
+    (ready ??= db
+      .execute("CREATE TABLE IF NOT EXISTS usage (key TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (key, day))")
+      .catch((error) => {
+        ready = null;
+        throw error;
+      }));
 
   return async (ipKey, day) => {
     await setup();

@@ -10,8 +10,9 @@ const API = "https://generativelanguage.googleapis.com/v1beta/models";
 export const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
 const BUDGET_MS = 50_000;
 const MIN_TRY_MS = 5_000; // con menos tiempo que esto no vale la pena probar otro modelo
-// Errores "de Google" que se arreglan probando otro modelo o más tarde.
-const RETRY_WITH_NEXT = new Set([429, 500, 503, 504]);
+const FALLBACK_RESERVE_MS = 15_000; // tiempo que se le guarda al modelo de respaldo
+// Errores que se arreglan probando otro modelo o más tarde (404: ese modelo ya no existe).
+const RETRY_WITH_NEXT = new Set([404, 429, 500, 503, 504]);
 
 export const SYSTEM = `Sos un extractor de datos de facturas. Recibís UN documento (PDF o foto) y devolvés sus datos en el JSON pedido.
 
@@ -49,7 +50,13 @@ export const RESPONSE_SCHEMA = object({
   },
 });
 
-type GeminiResponse = { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
+type GeminiResponse = {
+  promptFeedback?: { blockReason?: string };
+  candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+};
+
+const TOO_LONG = "La factura es demasiado larga para esta demo.";
+const BLOCKED = "La IA no quiso procesar este archivo. Probá con otra factura.";
 
 // Para cortar el intento con este modelo y pasar al siguiente.
 class TryNextModel extends Error {}
@@ -64,16 +71,20 @@ export function createGemini(apiKey: string, models = GEMINI_MODELS, fetcher: ty
           parts: [{ inlineData: { mimeType: type, data: Buffer.from(bytes).toString("base64") } }, { text: "Extraé los datos de esta factura." }],
         },
       ],
-      generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },
+      // Sin temperature: en Gemini 3 Google recomienda dejar el valor por defecto.
+      generationConfig: { maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },
     });
 
     const deadline = Date.now() + budgetMs;
     let lastProblem = "";
-    for (const model of models) {
+    for (const [i, model] of models.entries()) {
       const left = deadline - Date.now();
       if (left < MIN_TRY_MS) break;
+      // Si queda un respaldo, este intento no se puede comer todo el tiempo.
+      const isLast = i === models.length - 1;
+      const timeout = isLast ? left : Math.max(left - FALLBACK_RESERVE_MS, MIN_TRY_MS);
       try {
-        const text = await generate(model, payload, left);
+        const text = await generate(model, payload, timeout);
         return toInvoice(text);
       } catch (error) {
         if (!(error instanceof TryNextModel)) throw error;
@@ -101,9 +112,17 @@ export function createGemini(apiKey: string, models = GEMINI_MODELS, fetcher: ty
       throw new Error(`Gemini ${model} respondió ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
     const data = (await res.json()) as GeminiResponse;
+    if (data.promptFeedback?.blockReason) throw new UnreadableDocument(`bloqueado: ${data.promptFeedback.blockReason}`, BLOCKED);
+    const candidate = data.candidates?.[0];
+    // Se quedó sin espacio: el JSON vino cortado.
+    if (candidate?.finishReason === "MAX_TOKENS") throw new UnreadableDocument(`${model}: MAX_TOKENS`, TOO_LONG);
     // Los modelos que "piensan" pueden mandar partes de razonamiento: se ignoran.
-    const text = data.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
-    if (!text) throw new TryNextModel(`${model}: respuesta vacía`);
+    const text = candidate?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+    if (!text) {
+      // Cortado por filtros (SAFETY, RECITATION...): otro modelo no lo va a arreglar.
+      if (candidate?.finishReason && candidate.finishReason !== "STOP") throw new UnreadableDocument(`${model}: ${candidate.finishReason}`, BLOCKED);
+      throw new TryNextModel(`${model}: respuesta vacía`);
+    }
     return text;
   }
 }
